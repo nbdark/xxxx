@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Link your WhatsApp</title>
+<style>
+  :root{--bg:#0e1116;--card:#171b22;--line:#262c36;--tx:#e8ecf1;--mut:#8b95a5;--ac:#25d366}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--tx);font:15px/1.5 system-ui,sans-serif;padding:16px}
+  .card{width:100%;max-width:420px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px}
+  h1{margin:0 0 4px;font-size:21px} p{color:var(--mut);margin:0 0 14px}
+  input{width:100%;background:#0e1116;border:1px solid var(--line);color:var(--tx);border-radius:8px;padding:12px;font:inherit;margin-bottom:10px}
+  button{width:100%;background:var(--ac);color:#04200f;border:0;border-radius:8px;padding:12px;font:inherit;font-weight:700;cursor:pointer}
+  button:disabled{opacity:.6}
+  .code{font:700 32px/1.2 ui-monospace,monospace;letter-spacing:6px;text-align:center;padding:16px;background:#0e1116;border:1px dashed var(--ac);border-radius:10px;margin:14px 0 6px}
+  .hide{display:none} .mut{color:var(--mut);font-size:13px} .err{color:#ff7b7b;margin-top:8px}
+  ol{color:var(--mut);padding-left:18px;font-size:13px;margin:8px 0 0}
+  .ok{font-size:44px;text-align:center}
+</style>
+</head>
+<body>
+<div class="card">
+  <div id="form">
+    <h1>🤖 Link your WhatsApp</h1>
+    <p>Enter your number to get a pairing code. No QR needed.</p>
+    <input id="num" placeholder="94771234567 (with country code)" inputmode="numeric" onkeydown="if(event.key==='Enter')go()">
+    <button id="btn" onclick="go()">Get pairing code</button>
+    <div id="err" class="err"></div>
+  </div>
+
+  <div id="codeBox" class="hide">
+    <h1>Enter this code</h1>
+    <div id="code" class="code"></div>
+    <div class="mut">Waiting for you to link…</div>
+    <ol>
+      <li>Open WhatsApp → <b>Linked devices</b></li>
+      <li>Tap <b>Link a device</b> → <b>Link with phone number instead</b></li>
+      <li>Type the code above</li>
+    </ol>
+  </div>
+
+  <div id="done" class="hide">
+    <div class="ok">✅</div>
+    <h1 style="text-align:center">Connected!</h1>
+    <p style="text-align:center">Your bot is live. Send <b>.menu</b> in any chat to see commands.</p>
+  </div>
+</div>
+<script>
+const $ = (id) => document.getElementById(id)
+let timer
+async function go() {
+  $('err').textContent = ''
+  $('btn').disabled = true
+  const number = $('num').value.replace(/\D/g, '')
+  try {
+    const r = await fetch('/api/public/pair', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ number }) })
+    const j = await r.json()
+    if (!r.ok) throw new Error(j.error || 'Failed')
+    $('code').textContent = j.code.length === 8 ? j.code.slice(0, 4) + '-' + j.code.slice(4) : j.code
+    $('form').classList.add('hide'); $('codeBox').classList.remove('hide')
+    clearInterval(timer)
+    let tries = 0
+    timer = setInterval(async () => {
+      tries++
+      try {
+        const s = await (await fetch('/api/public/status?number=' + number)).json()
+        if (s.state === 'open') { clearInterval(timer); $('codeBox').classList.add('hide'); $('done').classList.remove('hide') }
+        else if (s.state === 'none' || tries > 70) { clearInterval(timer); location.reload() }
+      } catch {}
+    }, 3000)
+  } catch (e) { $('err').textContent = e.message; $('btn').disabled = false }
+}
+</script>
+</body>
+</html>

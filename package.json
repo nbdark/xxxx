@@ -1,0 +1,16 @@
+{
+  "name": "wabot-panel",
+  "version": "1.0.0",
+  "description": "WhatsApp bot: movie, audio sticker, view-once, channel auto-react, web pairing + admin panel",
+  "main": "index.js",
+  "scripts": { "start": "node index.js" },
+  "engines": { "node": ">=18" },
+  "dependencies": {
+    "@whiskeysockets/baileys": "^6.7.18",
+    "axios": "^1.7.7",
+    "express": "^4.19.2",
+    "node-webpmux": "^3.2.0",
+    "pino": "^9.4.0",
+    "protobufjs": "^7.4.0"
+  }
+}

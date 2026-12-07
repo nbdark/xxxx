@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WA Bot Admin</title>
+<style>
+  :root{--bg:#0e1116;--card:#171b22;--line:#262c36;--tx:#e8ecf1;--mut:#8b95a5;--ac:#25d366;--bad:#ff5d5d}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 system-ui,sans-serif}
+  .wrap{max-width:760px;margin:0 auto;padding:16px}
+  h1{font-size:20px;margin:8px 0 16px;display:flex;justify-content:space-between;align-items:center}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+  .card h2{margin:0 0 10px;font-size:16px}
+  input,textarea{width:100%;background:#0e1116;border:1px solid var(--line);color:var(--tx);border-radius:8px;padding:10px;font:inherit;margin:4px 0 8px}
+  button{background:var(--ac);color:#04200f;border:0;border-radius:8px;padding:9px 14px;font:inherit;font-weight:600;cursor:pointer}
+  button.sec{background:#2a313d;color:var(--tx)} button.bad{background:var(--bad);color:#fff}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .pill{padding:2px 10px;border-radius:99px;font-size:12px;font-weight:700}
+  .open{background:#14532d;color:#86efac}.connecting{background:#713f12;color:#fde68a}.closed{background:#4c1d1d;color:#fca5a5}
+  .code{font:700 30px/1.2 ui-monospace,monospace;letter-spacing:6px;text-align:center;padding:14px;background:#0e1116;border:1px dashed var(--ac);border-radius:10px;margin:10px 0}
+  .ch{border-top:1px solid var(--line);padding:10px 0}
+  .ch:first-of-type{border-top:0}
+  .mut{color:var(--mut);font-size:13px}
+  label.sw{display:flex;align-items:center;gap:8px;margin:6px 0}
+  label.sw input{width:auto;margin:0}
+  #msg{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);background:#222a35;border:1px solid var(--line);padding:10px 16px;border-radius:10px;display:none}
+  .hide{display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- LOGIN -->
+  <div id="login" class="card hide">
+    <h2>🔐 Admin login</h2>
+    <input id="pw" type="password" placeholder="Admin password" onkeydown="if(event.key==='Enter')login()">
+    <button onclick="login()">Login</button>
+  </div>
+
+  <!-- PANEL -->
+  <div id="panel" class="hide">
+    <h1>🤖 WA Bot Panel <button class="sec" onclick="logout()">Logout</button></h1>
+
+    <div class="card">
+      <h2>📱 Connected users <span class="mut" id="cnt"></span></h2>
+      <div class="mut" style="margin-bottom:8px">Users pair themselves at <a href="/" style="color:var(--ac)">the pair page</a>. "Show online" = bot's WhatsApp shows as online. Default is OFF.</div>
+      <div id="sessList"></div>
+    </div>
+
+    <div class="card">
+      <h2>📣 Channels (auto-react)</h2>
+      <label class="sw"><input type="checkbox" id="autoReact" onchange="saveSettings()"> Auto-react enabled</label>
+      <div class="mut">Default emojis (space separated):</div>
+      <input id="emojis" placeholder="❤️ 👍 🙏 😮" onchange="saveSettings()">
+      <hr style="border-color:var(--line)">
+      <input id="chLink" placeholder="Channel link (https://whatsapp.com/channel/...) or xxx@newsletter">
+      <input id="chEm" placeholder="Custom emojis for this channel (optional)">
+      <button onclick="addCh()">Add channel</button>
+      <div id="chList" style="margin-top:10px"></div>
+    </div>
+
+    <div class="card">
+      <h2>⚙️ Settings</h2>
+      <div class="mut">Command prefix</div><input id="prefix" maxlength="1">
+      <div class="mut">Extra owner numbers (space separated, optional)</div><input id="owners" placeholder="94771234567">
+      <div class="mut">Sticker pack name</div><input id="stickpack">
+      <div class="mut">Sticker author</div><input id="stickauth">
+      <button onclick="saveSettings(true)">Save settings</button>
+    </div>
+  </div>
+</div>
+<div id="msg"></div>
+
+<script>
+const $ = (id) => document.getElementById(id)
+const toast = (t) => { const m = $('msg'); m.textContent = t; m.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => m.style.display = 'none', 3000) }
+async function api(url, method = 'GET', body) {
+  const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
+  const j = await r.json().catch(() => ({}))
+  if (r.status === 401 && url !== '/api/login') { show(false); throw new Error('Please login') }
+  if (!r.ok) throw new Error(j.error || 'Request failed')
+  return j
+}
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+function show(on) { $('login').classList.toggle('hide', on); $('panel').classList.toggle('hide', !on) }
+
+async function login() { try { await api('/api/login', 'POST', { password: $('pw').value }); init() } catch (e) { toast(e.message) } }
+async function logout() { await api('/api/logout', 'POST'); show(false) }
+
+async function loadSessions() {
+  try {
+    const list = await api('/api/sessions')
+    $('cnt').textContent = '(' + list.length + ')'
+    $('sessList').innerHTML = list.length ? list.map((u) => `
+      <div class="ch row" style="justify-content:space-between">
+        <div><b>+${esc(u.number)}</b> <span class="pill ${esc(u.state)}">${esc(u.state)}</span></div>
+        <div class="row">
+          <label class="sw"><input type="checkbox" ${u.online ? 'checked' : ''} onchange="setOnline('${esc(u.number)}',this.checked)"> show online</label>
+          <button class="bad" onclick="rmUser('${esc(u.number)}')">Remove</button>
+        </div>
+      </div>`).join('') : '<div class="mut">Nobody has paired yet.</div>'
+  } catch {}
+}
+const setOnline = (n, v) => api('/api/sessions/' + n, 'PATCH', { online: v }).then(() => toast(v ? 'Online ON' : 'Online OFF')).catch((e) => toast(e.message))
+async function rmUser(n) { if (confirm('Unlink +' + n + '?')) { await api('/api/sessions/' + n, 'DELETE'); loadSessions() } }
+
+async function loadChannels() {
+  const list = await api('/api/channels')
+  $('chList').innerHTML = list.length ? list.map((c) => `
+    <div class="ch">
+      <b>${esc(c.name)}</b> <span class="mut">${esc(c.jid)}</span>
+      <div class="row" style="margin-top:6px">
+        <label class="sw"><input type="checkbox" ${c.enabled !== false ? 'checked' : ''} onchange="togCh('${esc(c.jid)}',this.checked)"> enabled</label>
+        <input style="flex:1;min-width:140px;margin:0" value="${esc((c.emojis || []).join(' '))}" placeholder="emojis (default)" onchange="emCh('${esc(c.jid)}',this.value)">
+        <button class="bad" onclick="delCh('${esc(c.jid)}')">Remove</button>
+      </div>
+    </div>`).join('') : '<div class="mut">No channels yet.</div>'
+}
+async function addCh() {
+  try { await api('/api/channels', 'POST', { link: $('chLink').value, emojis: $('chEm').value }); $('chLink').value = ''; $('chEm').value = ''; toast('Channel added ✅'); loadChannels() }
+  catch (e) { toast(e.message) }
+}
+const togCh = (j, v) => api('/api/channels/' + encodeURIComponent(j), 'PATCH', { enabled: v }).catch((e) => toast(e.message))
+const emCh = (j, v) => api('/api/channels/' + encodeURIComponent(j), 'PATCH', { emojis: v }).then(() => toast('Saved')).catch((e) => toast(e.message))
+async function delCh(j) { if (confirm('Remove channel?')) { await api('/api/channels/' + encodeURIComponent(j), 'DELETE'); loadChannels() } }
+
+async function loadSettings() {
+  const s = await api('/api/settings')
+  $('autoReact').checked = s.autoReact; $('emojis').value = s.emojis.join(' ')
+  $('prefix').value = s.prefix; $('owners').value = s.owners.join(' ');
+  $('stickpack').value = s.stickpack; $('stickauth').value = s.stickauth
+}
+async function saveSettings(loud) {
+  try {
+    await api('/api/settings', 'POST', {
+      autoReact: $('autoReact').checked, emojis: $('emojis').value, prefix: $('prefix').value,
+      owners: $('owners').value, stickpack: $('stickpack').value, stickauth: $('stickauth').value
+    })
+    if (loud) toast('Saved ✅')
+  } catch (e) { toast(e.message) }
+}
+
+async function init() {
+  try { await api('/api/me'); show(true); loadSettings(); loadChannels(); loadSessions(); if (!init.t) init.t = setInterval(loadSessions, 4000) }
+  catch { show(false) }
+}
+init()
+</script>
+</body>
+</html>
